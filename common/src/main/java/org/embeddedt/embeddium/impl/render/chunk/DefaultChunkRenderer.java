@@ -7,6 +7,7 @@ import org.embeddedt.embeddium.impl.gl.attribute.GlVertexAttributeFormat;
 import org.embeddedt.embeddium.impl.gl.attribute.GlVertexFormat;
 import org.embeddedt.embeddium.impl.gl.debug.GLDebug;
 import org.embeddedt.embeddium.impl.gl.device.CommandList;
+import org.embeddedt.embeddium.impl.gl.device.MultiDrawBatch;
 import org.embeddedt.embeddium.impl.gl.device.RenderDevice;
 import org.embeddedt.embeddium.impl.gl.state.GlStateService;
 import org.embeddedt.embeddium.impl.gl.tessellation.*;
@@ -24,6 +25,7 @@ import org.embeddedt.embeddium.impl.render.chunk.terrain.TerrainRenderPass;
 import org.embeddedt.embeddium.impl.render.chunk.vertex.format.ChunkVertexLayout;
 import org.embeddedt.embeddium.impl.render.chunk.vertex.format.VertexFetchMode;
 import org.embeddedt.embeddium.impl.render.viewport.CameraTransform;
+import org.jetbrains.annotations.Nullable;
 import org.taumc.celeritas.lwjgl.GL11;
 import org.taumc.celeritas.lwjgl.GL13;
 
@@ -57,10 +59,15 @@ public abstract class DefaultChunkRenderer extends ShaderChunkRenderer {
     private GlVertexFormat currentVertexFormat;
 
     public DefaultChunkRenderer(RenderDevice device, RenderPassConfiguration<?> renderPassConfiguration, FogService fogService, GlStateService glState) {
+        this(device, renderPassConfiguration, fogService, glState, new BatchAssembler(device));
+    }
+
+    protected DefaultChunkRenderer(RenderDevice device, RenderPassConfiguration<?> renderPassConfiguration, FogService fogService,
+                                   GlStateService glState, BatchAssembler batchAssembler) {
         super(device, renderPassConfiguration, fogService);
 
         this.glState = glState;
-        this.batchAssembler = new BatchAssembler(device);
+        this.batchAssembler = batchAssembler;
 
         this.sharedIndexBuffers = new Reference2ReferenceOpenHashMap<>();
     }
@@ -161,7 +168,7 @@ public abstract class DefaultChunkRenderer extends ShaderChunkRenderer {
                 var cached = this.getRegionBatch(commandList, region, storage, renderList, occlusionCamera, renderPass,
                         useBlockFaceCulling, cacheParams);
 
-                var batch = cached.getBatch();
+                var batch = cached != null ? cached.getBatch() : null;
 
                 if (batch != null && !batch.isEmpty()) {
                     if (!renderPass.isSorted()) {
@@ -175,7 +182,7 @@ public abstract class DefaultChunkRenderer extends ShaderChunkRenderer {
 
                     setModelMatrixUniforms(shader, region, camera);
                     shader.setSectionFadeProgress(timestamp, region.getSectionLoadTimes(), region.getNewestSectionLoadTime());
-                    batch.execute(commandList, cached.getTessellation(), primitiveType);
+                    this.executeBatch(commandList, batch, cached.getTessellation(), primitiveType);
                 }
             }
 
@@ -192,14 +199,14 @@ public abstract class DefaultChunkRenderer extends ShaderChunkRenderer {
         this.end(renderPass);
     }
 
-    private CachedBatch getRegionBatch(CommandList commandList,
-                                       RenderRegion region,
-                                       SectionRenderDataStorage storage,
-                                       ChunkRenderList renderList,
-                                       CameraTransform occlusionCamera,
-                                       TerrainRenderPass renderPass,
-                                       boolean useBlockFaceCulling,
-                                       SectionRenderDataStorage.BatchCacheParams cacheParams) {
+    protected @Nullable CachedBatch getRegionBatch(CommandList commandList,
+                                                   RenderRegion region,
+                                                   SectionRenderDataStorage storage,
+                                                   ChunkRenderList renderList,
+                                                   CameraTransform occlusionCamera,
+                                                   TerrainRenderPass renderPass,
+                                                   boolean useBlockFaceCulling,
+                                                   SectionRenderDataStorage.BatchCacheParams cacheParams) {
         var cached = storage.getCachedMultiDrawBatch(commandList, cacheParams);
 
         if (cached == null || !cached.isValidFor(renderList.getSectionsWithGeometry(), renderList.getSectionsWithGeometryCount(),
@@ -211,6 +218,10 @@ public abstract class DefaultChunkRenderer extends ShaderChunkRenderer {
         }
 
         return cached;
+    }
+
+    protected void executeBatch(CommandList commandList, MultiDrawBatch batch, GlTessellation tessellation, GlPrimitiveType primitiveType) {
+        batch.execute(commandList, tessellation, primitiveType);
     }
 
     private void bindSkyTexture() {
@@ -233,7 +244,7 @@ public abstract class DefaultChunkRenderer extends ShaderChunkRenderer {
         return (chunkBlockPos - cameraBlockPos) - cameraPos;
     }
 
-    private GlTessellation prepareTessellation(CommandList commandList, RenderRegion region, TerrainRenderPass pass) {
+    protected GlTessellation prepareTessellation(CommandList commandList, RenderRegion region, TerrainRenderPass pass) {
         var resources = region.getResources();
         var key = pass.tessellationKey();
 

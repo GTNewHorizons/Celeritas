@@ -31,8 +31,13 @@ public final class BatchAssembler {
         // waiting on the driver thread, whereas an indirect draw is one small fixed-size command. While that wait
         // doesn't technically burn CPU cycles, it prevents the game from making progress on other client-side tasks,
         // so it's more efficient to use indirect draws and eat the small GPU-side cost they have.
-        this.prefersIndirect = device.getDeviceFunctions().multiDrawIndirectFunctions().isSupported()
-                && device.getDriverInfo().isMesa() && device.getDriverInfo().getVendor().equals("AMD");
+        this(device.getDeviceFunctions().multiDrawIndirectFunctions().isSupported()
+                && device.getDriverInfo().isMesa() && device.getDriverInfo().getVendor().equals("AMD"));
+    }
+
+    // The caller must have checked that multidraw indirect is supported.
+    public BatchAssembler(boolean prefersIndirect) {
+        this.prefersIndirect = prefersIndirect;
     }
 
     private MultiDrawBatch createBatch(int capacity) {
