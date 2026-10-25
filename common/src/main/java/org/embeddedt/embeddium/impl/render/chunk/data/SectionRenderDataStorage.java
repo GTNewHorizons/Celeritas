@@ -2,6 +2,7 @@ package org.embeddedt.embeddium.impl.render.chunk.data;
 
 import it.unimi.dsi.fastutil.objects.Object2ObjectArrayMap;
 import org.embeddedt.embeddium.impl.gl.arena.GlBufferSegment;
+import org.embeddedt.embeddium.impl.gl.buffer.GlMutableBuffer;
 import org.embeddedt.embeddium.impl.gl.device.CommandList;
 import org.embeddedt.embeddium.impl.gl.util.VertexRange;
 import org.embeddedt.embeddium.impl.model.quad.properties.ModelQuadFacing;
@@ -34,6 +35,8 @@ public class SectionRenderDataStorage {
     // Views are a small fixed set of sentinels, so the key space is bounded and nothing needs evicting.
     private final Object2ObjectArrayMap<BatchCacheParams, CachedBatch> cachedBatches = new Object2ObjectArrayMap<>(2);
     private boolean cachedBatchesStale;
+
+    private final BatchBufferRecycler<GlMutableBuffer> batchBufferRecycler = new BatchBufferRecycler<>();
 
     public SectionRenderDataStorage(ChunkPrimitiveType primitiveType, boolean sorted, int verticesPerArenaElement) {
         this.storageStrategy = sorted ? SectionRenderDataUnsafe.Strategy.FULL : SectionRenderDataUnsafe.Strategy.COMPACT;
@@ -172,7 +175,7 @@ public class SectionRenderDataStorage {
         var previous = this.cachedBatches.put(params, batch);
 
         if (previous != null) {
-            previous.delete(commandList);
+            this.discardCachedBatch(commandList, previous);
         }
     }
 
@@ -189,14 +192,38 @@ public class SectionRenderDataStorage {
 
     private void deleteCachedBatches(CommandList commandList) {
         for (var batch : this.cachedBatches.values()) {
-            batch.delete(commandList);
+            this.discardCachedBatch(commandList, batch);
         }
 
         this.cachedBatches.clear();
     }
 
+    /**
+     * {@return the buffer of a discarded batch for a new batch to upload into, or {@code null}}
+     */
+    public @Nullable GlMutableBuffer takeSpareBatchBuffer() {
+        return this.batchBufferRecycler.take();
+    }
+
+    /**
+     * Discards the cached batch for {@code params} ahead of its rebuild so that the new batch can take its buffer.
+     */
+    public void retireCachedMultiDrawBatch(CommandList commandList, BatchCacheParams params) {
+        var previous = this.cachedBatches.remove(params);
+
+        if (previous != null) {
+            this.discardCachedBatch(commandList, previous);
+        }
+    }
+
+    private void discardCachedBatch(CommandList commandList, CachedBatch batch) {
+        this.batchBufferRecycler.retire(batch.detachBuffer(), GlMutableBuffer::delete);
+        batch.delete(commandList);
+    }
+
     public void delete(CommandList commandList) {
         this.deleteCachedBatches(commandList);
+        this.batchBufferRecycler.drain(GlMutableBuffer::delete);
 
         for (var allocation : this.allocations) {
             if (allocation != null) {
