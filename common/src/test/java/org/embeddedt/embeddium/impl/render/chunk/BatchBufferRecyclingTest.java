@@ -3,6 +3,7 @@ package org.embeddedt.embeddium.impl.render.chunk;
 import org.embeddedt.embeddium.impl.gl.buffer.GlBufferTarget;
 import org.embeddedt.embeddium.impl.gl.buffer.GlMutableBuffer;
 import org.embeddedt.embeddium.impl.gl.device.CommandList;
+import org.embeddedt.embeddium.impl.gl.state.GlStateService;
 import org.embeddedt.embeddium.impl.render.chunk.compile.sorting.ChunkPrimitiveType;
 import org.embeddedt.embeddium.impl.render.chunk.data.SectionRenderDataStorage;
 import org.embeddedt.embeddium.impl.render.chunk.lists.ChunkRenderList;
@@ -54,7 +55,8 @@ class BatchBufferRecyclingTest {
         }
     };
 
-    private static final SectionRenderDataStorage.BatchCacheParams PARAMS = new SectionRenderDataStorage.BatchCacheParams(false, DefaultChunkRenderer.DEFAULT_VIEW);
+    private static final Object VIEW_A = new Object();
+    private static final Object VIEW_B = new Object();
 
     private SectionRenderDataStorage storage;
     private RenderRegion region;
@@ -108,9 +110,46 @@ class BatchBufferRecyclingTest {
         assertEquals(List.of("gen 1", "data 1", "del 1"), FakeGlLWJGLService.LOG);
     }
 
+    @Test
+    void viewsKeepTheirOwnBatchWhenTheyAlternate() {
+        ChunkRenderList otherList = this.otherRenderList();
+
+        for (int round = 0; round < 4; round++) {
+            this.renderer.view = VIEW_A;
+            this.batch(this.renderList);
+            this.renderer.view = VIEW_B;
+            this.batch(otherList);
+        }
+
+        assertEquals(List.of("gen 1", "data 1", "gen 2", "data 2"), FakeGlLWJGLService.LOG);
+    }
+
+    @Test
+    void oneViewRebuildsOnEveryAlternation() {
+        ChunkRenderList otherList = this.otherRenderList();
+
+        for (int round = 0; round < 2; round++) {
+            this.batch(this.renderList);
+            this.batch(otherList);
+        }
+
+        assertEquals(List.of("gen 1", "data 1", "data 1", "data 1", "data 1"), FakeGlLWJGLService.LOG);
+    }
+
+    private ChunkRenderList otherRenderList() {
+        ChunkRenderList list = new ChunkRenderList(this.region);
+        list.add(0, 1 << RenderVisualsService.HAS_BLOCK_GEOMETRY);
+        list.add(1, 1 << RenderVisualsService.HAS_BLOCK_GEOMETRY);
+        return list;
+    }
+
     private CachedBatch batch() {
-        CachedBatch cached = this.renderer.getRegionBatch(this.commandList(), this.region, this.storage, this.renderList,
-                new CameraTransform(0, 0, 0), this.pass, false, PARAMS);
+        return this.batch(this.renderList);
+    }
+
+    private CachedBatch batch(ChunkRenderList list) {
+        CachedBatch cached = this.renderer.getRegionBatch(this.commandList(), this.region, this.storage, list,
+                new CameraTransform(0, 0, 0), this.pass, false, new SectionRenderDataStorage.BatchCacheParams(false, this.renderer.getRenderView()));
         assertNotNull(cached);
         return cached;
     }
@@ -130,8 +169,15 @@ class BatchBufferRecyclingTest {
     }
 
     private static final class TestRenderer extends DefaultChunkRenderer {
+        Object view = VIEW_A;
+
         TestRenderer(BatchAssembler batchAssembler) {
-            super(null, null, null, null, batchAssembler);
+            super(null, null, null, GlStateService.UNCACHED, batchAssembler);
+        }
+
+        @Override
+        protected Object getRenderView() {
+            return this.view;
         }
 
         @Override
