@@ -29,6 +29,7 @@ public class ShaderConstants {
         private static final String EMPTY_VALUE = "";
 
         private final HashMap<String, String> constants = new HashMap<>();
+        private final LinkedHashSet<String> extensions = new LinkedHashSet<>();
 
         private Builder() {
 
@@ -49,8 +50,17 @@ public class ShaderConstants {
             return this;
         }
 
+        public ShaderConstants.Builder requireExtension(String name) {
+            this.extensions.add(name);
+            return this;
+        }
+
         public ShaderConstants build() {
-            List<String> defines = new ArrayList<>(this.constants.size());
+            List<String> defines = new ArrayList<>(this.extensions.size() + this.constants.size());
+
+            for (String extension : this.extensions) {
+                defines.add("#extension " + extension + " : require");
+            }
 
             for (Map.Entry<String, String> entry : this.constants.entrySet()) {
                 String key = entry.getKey();

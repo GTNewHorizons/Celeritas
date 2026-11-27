@@ -3,7 +3,6 @@ package org.embeddedt.embeddium.impl.render.chunk;
 import it.unimi.dsi.fastutil.objects.Reference2ReferenceMap;
 import it.unimi.dsi.fastutil.objects.Reference2ReferenceOpenHashMap;
 import org.embeddedt.embeddium.impl.gl.array.GlVertexArray;
-import org.embeddedt.embeddium.impl.gl.attribute.GlVertexAttributeFormat;
 import org.embeddedt.embeddium.impl.gl.attribute.GlVertexFormat;
 import org.embeddedt.embeddium.impl.gl.debug.GLDebug;
 import org.embeddedt.embeddium.impl.gl.device.CommandList;
@@ -33,6 +32,7 @@ import java.util.Iterator;
 
 public abstract class DefaultChunkRenderer extends ShaderChunkRenderer {
     private final Reference2ReferenceMap<ChunkPrimitiveType, SharedQuadIndexBuffer.Handle> sharedIndexBuffers;
+    private final Reference2ReferenceMap<ChunkPrimitiveType, GlTessellation> sharedPulledTessellations = new Reference2ReferenceOpenHashMap<>();
 
     private final BatchAssembler.TessellationProvider tessellationProvider = this::prepareTessellation;
 
@@ -43,14 +43,6 @@ public abstract class DefaultChunkRenderer extends ShaderChunkRenderer {
     public static final int VERTEX_DATA_TEXTURE_UNIT = 15;
 
     public static final int SKY_TEXTURE_UNIT = 14;
-
-    /**
-     * Stands in for vertex attributes in pulled passes. Compatibility profiles leave a draw undefined when attribute
-     * array 0 is disabled, and pulled shaders don't declare any attributes.
-     */
-    private static final GlVertexFormat PLACEHOLDER_ATTRIBUTE_FORMAT = GlVertexFormat.builder(4)
-            .addElement("celeritas_Placeholder", 0, GlVertexAttributeFormat.UNSIGNED_BYTE, 4, true, false)
-            .build();
 
     private final GlStateService glState;
     protected final BatchAssembler batchAssembler;
@@ -131,22 +123,26 @@ public abstract class DefaultChunkRenderer extends ShaderChunkRenderer {
 
             this.currentRenderPass = renderPass;
 
-            boolean pulled = renderPass.vertexFetchMode() == VertexFetchMode.PULLED;
+            boolean pulled = renderPass.vertexFetchMode().isPulled();
+            boolean pulledTexture = renderPass.vertexFetchMode() == VertexFetchMode.PULLED;
 
             this.bindSkyTexture();
 
             int previousActiveTexture = 0;
 
             if (pulled) {
-                this.currentVertexFormat = PLACEHOLDER_ATTRIBUTE_FORMAT;
-                previousActiveTexture = this.glState.activateTextureUnit(GL13.GL_TEXTURE0 + VERTEX_DATA_TEXTURE_UNIT);
+                this.currentVertexFormat = null;
             } else {
                 this.currentVertexFormat = ChunkVertexLayout.requireAttributes(renderPass.vertexType().getLayout());
             }
 
+            if (pulledTexture) {
+                previousActiveTexture = this.glState.activateTextureUnit(GL13.GL_TEXTURE0 + VERTEX_DATA_TEXTURE_UNIT);
+            }
+
             this.configureShaderInterface(shader);
 
-            if (pulled) {
+            if (pulledTexture) {
                 shader.setTextureSlot(ChunkShaderTextureSlot.VERTEX_DATA, VERTEX_DATA_TEXTURE_UNIT);
             }
 
@@ -176,8 +172,10 @@ public abstract class DefaultChunkRenderer extends ShaderChunkRenderer {
                                 .ensureCapacity(commandList, batch.getIndexBufferSize());
                     }
 
-                    if (pulled) {
+                    if (pulledTexture) {
                         region.getResources().bindVertexDataTexture(this.device.getDeviceFunctions());
+                    } else if (pulled) {
+                        region.getResources().bindVertexDataStorage(this.device.getDeviceFunctions());
                     }
 
                     setModelMatrixUniforms(shader, region, camera);
@@ -186,8 +184,12 @@ public abstract class DefaultChunkRenderer extends ShaderChunkRenderer {
                 }
             }
 
-            if (pulled) {
+            if (pulledTexture) {
                 this.glState.activateTextureUnit(previousActiveTexture);
+            }
+
+            if (pulled) {
+                commandList.unbindVertexArray();
             }
 
             this.currentVertexFormat = null;
@@ -250,6 +252,10 @@ public abstract class DefaultChunkRenderer extends ShaderChunkRenderer {
     }
 
     protected GlTessellation prepareTessellation(CommandList commandList, RenderRegion region, TerrainRenderPass pass) {
+        if (pass.vertexFetchMode().isPulled() && !pass.isSorted()) {
+            return this.getSharedPulledTessellation(commandList, this.renderPassConfiguration.getPrimitiveTypeForPass(pass));
+        }
+
         var resources = region.getResources();
         var key = pass.tessellationKey();
 
@@ -264,10 +270,36 @@ public abstract class DefaultChunkRenderer extends ShaderChunkRenderer {
     }
 
     protected TessellationBinding[] makeTessellationBindingArray(CommandList commandList, RenderRegion.DeviceResources resources) {
+        var elements = TessellationBinding.forElementBuffer(this.currentRenderPass.isSorted() ? resources.getIndexBuffer() : this.getSharedIndexBuffer(this.renderPassConfiguration.getPrimitiveTypeForPass(this.currentRenderPass), commandList).getBufferObject());
+
+        if (this.currentRenderPass.vertexFetchMode().isPulled()) {
+            return new TessellationBinding[] { elements };
+        }
+
         return new TessellationBinding[] {
                 TessellationBinding.forVertexBuffer(resources.getVertexBuffer(), this.currentVertexFormat),
-                TessellationBinding.forElementBuffer(this.currentRenderPass.isSorted() ? resources.getIndexBuffer() : this.getSharedIndexBuffer(this.renderPassConfiguration.getPrimitiveTypeForPass(this.currentRenderPass), commandList).getBufferObject())
+                elements
         };
+    }
+
+    private GlTessellation getSharedPulledTessellation(CommandList commandList, ChunkPrimitiveType type) {
+        var tessellation = this.sharedPulledTessellations.get(type);
+
+        if (tessellation == null) {
+            var created = new GlVertexArrayTessellation(new GlVertexArray(), new TessellationBinding[] {
+                    TessellationBinding.forElementBuffer(this.getSharedIndexBuffer(type, commandList).getBufferObject())
+            }) {
+                @Override
+                public void unbind(CommandList commandList) {
+                    // Legitimate no-op: stays bound across regions, since any VAO change makes Mesa rebuild vertex state at the next draw.
+                }
+            };
+            created.init(commandList);
+            this.sharedPulledTessellations.put(type, created);
+            tessellation = created;
+        }
+
+        return tessellation;
     }
 
     protected GlTessellation createRegionTessellation(CommandList commandList, RenderRegion.DeviceResources resources) {
@@ -282,6 +314,8 @@ public abstract class DefaultChunkRenderer extends ShaderChunkRenderer {
     public void delete(CommandList commandList) {
         super.delete(commandList);
 
+        this.sharedPulledTessellations.values().forEach(tessellation -> tessellation.delete(commandList));
+        this.sharedPulledTessellations.clear();
         this.sharedIndexBuffers.values().forEach(buffer -> buffer.release(commandList));
         this.sharedIndexBuffers.clear();
     }

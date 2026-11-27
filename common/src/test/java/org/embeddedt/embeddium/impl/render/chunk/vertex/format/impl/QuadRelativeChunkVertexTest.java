@@ -1,11 +1,15 @@
 package org.embeddedt.embeddium.impl.render.chunk.vertex.format.impl;
 
+import org.embeddedt.embeddium.impl.render.chunk.terrain.material.Material;
+import org.embeddedt.embeddium.impl.render.chunk.terrain.material.parameters.AlphaCutoffParameter;
+import org.embeddedt.embeddium.impl.render.chunk.vertex.format.ChunkMeshFormats;
 import org.embeddedt.embeddium.impl.render.chunk.vertex.format.ChunkVertexEncoder;
 import org.junit.jupiter.api.Test;
 
 import java.util.Random;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.taumc.celeritas.lwjgl.LWJGLServiceProvider.LWJGL;
 
 class QuadRelativeChunkVertexTest {
     private static final float GRID_STEP = 0x1p-20f;
@@ -164,6 +168,50 @@ class QuadRelativeChunkVertexTest {
         quad[0].y = -0.001f;
         encoder.prepare(quad);
         assertEquals(-1, encoder.originBlock(1));
+    }
+
+    @Test
+    void widerHeaderMovesOnlyTheVertices() {
+        var encoder = new QuadRelativeChunkVertex.Encoder();
+        var material = new Material(null, AlphaCutoffParameter.ZERO, false);
+        var quad = ChunkVertexEncoder.Vertex.uninitializedQuad();
+        float[][] positions = { { 3.0f, 6.0f, 9.0f }, { 4.0f, 6.0f, 9.0f }, { 4.0f, 6.5f, 10.0f }, { 3.0f, 6.0f, 10.0f } };
+
+        for (int i = 0; i < 4; i++) {
+            quad[i].x = positions[i][0];
+            quad[i].y = positions[i][1];
+            quad[i].z = positions[i][2];
+            quad[i].u = 0.25f + i * 0.125f;
+            quad[i].v = 0.5f - i * 0.0625f;
+            quad[i].color = 0x80402010 + i;
+            quad[i].light = 0x00F000A0;
+        }
+
+        int vertexBytes = QuadRelativeChunkVertex.VERTEX_STRIDE * 4;
+        int headerStride = QuadRelativeChunkVertex.HEADER_STRIDE + 12;
+        long base = LWJGL.nmemAlloc(QuadRelativeChunkVertex.HEADER_STRIDE + vertexBytes);
+        long wide = LWJGL.nmemAlloc(headerStride + vertexBytes);
+
+        var wideEncoder = ChunkMeshFormats.QUAD_RELATIVE.createEncoder(headerStride);
+
+        try {
+            encoder.prepare(quad);
+            assertEquals(base + QuadRelativeChunkVertex.HEADER_STRIDE + vertexBytes, encoder.writeQuad(base, material, quad, 5, 1234));
+            wideEncoder.prepare(quad);
+            assertEquals(wide + headerStride + vertexBytes, wideEncoder.writeQuad(wide, material, quad, 5, 1234));
+
+            for (int offset = 0; offset < QuadRelativeChunkVertex.HEADER_STRIDE; offset += 4) {
+                assertEquals(LWJGL.memGetInt(base + offset), LWJGL.memGetInt(wide + offset), "header byte " + offset);
+            }
+
+            for (int offset = 0; offset < vertexBytes; offset += 4) {
+                assertEquals(LWJGL.memGetInt(base + QuadRelativeChunkVertex.HEADER_STRIDE + offset),
+                        LWJGL.memGetInt(wide + headerStride + offset), "vertex byte " + offset);
+            }
+        } finally {
+            LWJGL.nmemFree(base);
+            LWJGL.nmemFree(wide);
+        }
     }
 
     @Test

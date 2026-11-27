@@ -46,6 +46,10 @@ public final class FakeGlLWJGLService {
                         UNSAFE.putByte((long) args[0], (byte) args[1]);
                         yield null;
                     }
+                    case "memPutShort" -> {
+                        UNSAFE.putShort((long) args[0], (short) args[1]);
+                        yield null;
+                    }
                     case "memPutInt" -> {
                         UNSAFE.putInt((long) args[0], (int) args[1]);
                         yield null;

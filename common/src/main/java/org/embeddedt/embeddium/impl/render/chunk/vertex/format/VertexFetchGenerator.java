@@ -13,8 +13,9 @@ import java.util.TreeSet;
  * Generates the GLSL that declares every element of a {@link ChunkVertexLayout} as a vertex shader input.
  * <p>
  * With attribute fetch, the elements are declared as {@code in} variables. When pulled, they are declared as globals of the
- * same names and types, and {@code _vert_fetch()} fills them from the {@link #VERTEX_DATA_SAMPLER} texture buffer,
- * converting each component the way attribute fetch would for the same {@link GlVertexAttribute}.
+ * same names and types, and {@code _vert_fetch()} fills them from the {@link #VERTEX_DATA_SAMPLER} texture buffer or the
+ * {@link #VERTEX_DATA_STORAGE_BLOCK} storage buffer, converting each component the way attribute fetch would for the same
+ * {@link GlVertexAttribute}.
  * <p>
  * Callers may declare an element with a different type than its own, as a shader may declare an attribute. Missing
  * components are taken from {@code (0, 0, 0, 1)}, extra ones are dropped, and components are cast if the scalar types
@@ -28,6 +29,10 @@ public final class VertexFetchGenerator {
      * The {@code usamplerBuffer} that pulled vertex data is read from.
      */
     public static final String VERTEX_DATA_SAMPLER = "u_VertexData";
+
+    public static final int VERTEX_DATA_STORAGE_BINDING = 15;
+    private static final String VERTEX_DATA_STORAGE_BLOCK = "_VertexData";
+    private static final String VERTEX_DATA_STORAGE_ARRAY = "_vf_words";
 
     public enum Scope {
         HEADER,
@@ -124,6 +129,13 @@ public final class VertexFetchGenerator {
     }
 
     private VertexFetchGenerator() {}
+
+    /** Not emitted in the generated source, since #extension must precede every declaration. */
+    public static List<String> requiredExtensions(VertexFetchMode mode) {
+        return mode == VertexFetchMode.PULLED_STORAGE
+                ? List.of("GL_ARB_shader_storage_buffer_object", "GL_ARB_shader_image_load_store", "GL_ARB_shading_language_420pack")
+                : List.of();
+    }
 
     public static Map<String, String> sources(ChunkVertexType vertexType, int verticesPerPrimitive, VertexFetchMode mode, boolean legacyGlsl) {
         return sources(vertexType, verticesPerPrimitive, mode, legacyGlsl, Map.of());
@@ -239,13 +251,19 @@ public final class VertexFetchGenerator {
                 .anyMatch(c -> c.conversion() == Conversion.FLOAT_BITS);
 
         out.append("#define VERT_CAN_FETCH_CORNERS\n\n");
-        out.append("uniform usamplerBuffer ").append(VERTEX_DATA_SAMPLER).append(";\n\n");
+        if (mode == VertexFetchMode.PULLED_STORAGE) {
+            out.append("layout(std430, binding = ").append(VERTEX_DATA_STORAGE_BINDING).append(") readonly buffer ")
+                    .append(VERTEX_DATA_STORAGE_BLOCK).append(" { uint ").append(VERTEX_DATA_STORAGE_ARRAY).append("[]; };\n\n");
+        } else {
+            out.append("uniform usamplerBuffer ").append(VERTEX_DATA_SAMPLER).append(";\n\n");
+        }
 
         if (needsFloatHelper) {
             appendFloatHelper(out);
         }
 
-        String fetch = legacyGlsl ? "texelFetchBuffer" : "texelFetch";
+        WordFetch fetch = mode == VertexFetchMode.PULLED_STORAGE ? WordFetch.STORAGE
+                : legacyGlsl ? WordFetch.LEGACY_TEXTURE : WordFetch.TEXTURE;
         int vertexWords = layout.vertex().getStride() / 4;
         int headerWords = layout.header() != null ? layout.header().format().getStride() / 4 : 0;
         int recordWords = headerWords + (verticesPerRecord * vertexWords);
@@ -305,7 +323,21 @@ public final class VertexFetchGenerator {
         return out.toString();
     }
 
-    private static void appendWordFetches(StringBuilder out, List<Element> elements, String base, String fetch) {
+    private enum WordFetch {
+        TEXTURE,
+        LEGACY_TEXTURE,
+        STORAGE;
+
+        String expression(String index) {
+            return switch (this) {
+                case TEXTURE -> "texelFetch(" + VERTEX_DATA_SAMPLER + ", " + index + ").r";
+                case LEGACY_TEXTURE -> "texelFetchBuffer(" + VERTEX_DATA_SAMPLER + ", " + index + ").r";
+                case STORAGE -> VERTEX_DATA_STORAGE_ARRAY + "[" + index + "]";
+            };
+        }
+    }
+
+    private static void appendWordFetches(StringBuilder out, List<Element> elements, String base, WordFetch fetch) {
         var words = new TreeSet<Integer>();
 
         for (Element element : elements) {
@@ -316,8 +348,7 @@ public final class VertexFetchGenerator {
 
         for (int word : words) {
             Scope scope = elements.get(0).components().get(0).scope();
-            out.append("    uint ").append(wordName(scope, word)).append(" = ").append(fetch).append('(').append(VERTEX_DATA_SAMPLER)
-                    .append(", ").append(base).append(" + ").append(word).append(").r;\n");
+            out.append("    uint ").append(wordName(scope, word)).append(" = ").append(fetch.expression(base + " + " + word)).append(";\n");
         }
     }
 

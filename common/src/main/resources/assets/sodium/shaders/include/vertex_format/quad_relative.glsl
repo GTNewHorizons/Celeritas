@@ -37,7 +37,11 @@ void _vert_init() {
     _vert_position = _vert_decode_position(a_Position, a_LowBits);
     _vert_tex_diffuse_coord = _vert_decode_tex_coord(a_TexCoord, a_LowBits);
     _vert_color = _vert_decode_color(a_Color, a_LowBits);
+#ifdef VERT_QUAD_RDH_FACTOR
+    _vert_rdh_factor = vec4(ivec4(uvec4(a_QuadData.y) << uvec4(21u, 14u, 7u, 0u)) >> 25) * (1.0 / 63.0);
+#else
     _vert_rdh_factor = _get_rdh_factor();
+#endif
 
     _material_params = a_QuadData.y & 0xFu;
     _draw_id = a_QuadData.x >> 24u;
@@ -52,13 +56,4 @@ vec3 _vert_corner_position(int corner) {
 vec2 _vert_corner_tex_coord(int corner) {
     _VertInputs v = _vert_fetch_corner(corner);
     return _vert_decode_tex_coord(v.a_TexCoord, v.a_LowBits);
-}
-
-vec4 _vert_corner_color(int corner) {
-    _VertInputs v = _vert_fetch_corner(corner);
-    return _vert_decode_color(v.a_Color, v.a_LowBits);
-}
-
-ivec2 _vert_corner_light_coord(int corner) {
-    return _vert_decode_light_coord(_vert_fetch_corner(corner).a_LightCoord);
 }

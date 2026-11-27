@@ -46,12 +46,4 @@ vec2 _vert_corner_tex_coord(int corner) {
     _VertInputs v = _vert_fetch_corner(corner);
     return _vert_decode_tex_coord(v.a_TexCoord, v.a_LightCoord);
 }
-
-vec4 _vert_corner_color(int corner) {
-    return _vert_fetch_corner(corner).a_Color;
-}
-
-ivec2 _vert_corner_light_coord(int corner) {
-    return _vert_decode_light_coord(_vert_fetch_corner(corner).a_LightCoord);
-}
 #endif

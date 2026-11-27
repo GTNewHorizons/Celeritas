@@ -7,6 +7,8 @@ import org.embeddedt.embeddium.impl.render.chunk.vertex.format.ChunkVertexEncode
 import org.embeddedt.embeddium.impl.render.chunk.vertex.format.ChunkVertexLayout;
 import org.embeddedt.embeddium.impl.render.chunk.vertex.format.ChunkVertexType;
 
+import java.util.Map;
+
 import static org.taumc.celeritas.lwjgl.LWJGLServiceProvider.LWJGL;
 
 /**
@@ -25,7 +27,8 @@ import static org.taumc.celeritas.lwjgl.LWJGLServiceProvider.LWJGL;
  * <ul>
  *     <li>Word 0: origin X, Y and Z in bits 0-6, 7-13 and 14-20, in 1/4 blocks from 8 blocks below the section, the
  *     position shift in bits 21-23, and the section index in bits 24-31.</li>
- *     <li>Word 1: the material in bits 0-3, and {@link #EXTENSION_BITS} bits left to formats built on this one.</li>
+ *     <li>Word 1: the material in bits 0-3, and {@link #EXTENSION_BITS} extension bits. This format stores the quad's RDH
+ *     factor there as four signed 7-bit channels, R lowest; formats built on this one replace it with their own data.</li>
  * </ul>
  * Vertex, 5 words:
  * <ul>
@@ -45,6 +48,8 @@ public class QuadRelativeChunkVertex implements ChunkVertexType {
 
     public static final int EXTENSION_SHIFT = 4;
     public static final int EXTENSION_BITS = 32 - EXTENSION_SHIFT;
+
+    private static final int RDH_CHANNEL_BITS = EXTENSION_BITS / 4;
 
     public static final GlVertexFormat HEADER_FORMAT = GlVertexFormat.builder(HEADER_STRIDE)
             .addElement(QUAD_DATA, 0, GlVertexAttributeFormat.UNSIGNED_INT, 2, false, true)
@@ -96,6 +101,13 @@ public class QuadRelativeChunkVertex implements ChunkVertexType {
     }
 
     @Override
+    public Map<String, String> getDefines() {
+        var defines = ChunkVertexType.super.getDefines();
+        defines.put("VERT_QUAD_RDH_FACTOR", "");
+        return defines;
+    }
+
+    @Override
     public Encoder createEncoder() {
         return new Encoder();
     }
@@ -128,7 +140,7 @@ public class QuadRelativeChunkVertex implements ChunkVertexType {
         @Override
         public long writePrimitive(long ptr, Material material, Vertex[] vertices, int sectionIndex) {
             this.prepare(vertices);
-            return this.writeQuad(ptr, material, vertices, sectionIndex, 0);
+            return this.writeQuad(ptr, material, vertices, sectionIndex, RdhFactor.encode(vertices, RDH_CHANNEL_BITS));
         }
 
         /**

@@ -13,9 +13,17 @@ public enum VertexFetchMode {
     /**
      * The vertex shader reads vertex data from a texture buffer over the region's geometry buffer.
      */
-    PULLED;
+    PULLED,
+    /**
+     * The vertex shader reads vertex data from a shader storage buffer over the region's geometry buffer.
+     */
+    PULLED_STORAGE;
 
     private static final boolean PREFER_PULLING = Boolean.getBoolean("celeritas.preferVertexPulling");
+
+    public boolean isPulled() {
+        return this == PULLED || this == PULLED_STORAGE;
+    }
 
     public static VertexFetchMode select(ChunkVertexLayout layout) {
         if (!layout.supportsAttributeFetch()) {
@@ -23,13 +31,21 @@ public enum VertexFetchMode {
                 throw new UnsupportedOperationException("Layout must be pulled by the vertex shader, which this device does not support: " + layout);
             }
 
-            return PULLED;
+            return pulledMode();
         }
 
-        return PREFER_PULLING && isPullingSupported() ? PULLED : ATTRIBUTES;
+        return PREFER_PULLING && isPullingSupported() ? pulledMode() : ATTRIBUTES;
     }
 
-    private static boolean isPullingSupported() {
-        return RenderDevice.INSTANCE.getDeviceFunctions().textureBufferFunctions().isSupported();
+    private static VertexFetchMode pulledMode() {
+        return isStoragePullingSupported() ? PULLED_STORAGE : PULLED;
+    }
+
+    public static boolean isPullingSupported() {
+        return isStoragePullingSupported() || RenderDevice.INSTANCE.getDeviceFunctions().textureBufferFunctions().isSupported();
+    }
+
+    private static boolean isStoragePullingSupported() {
+        return RenderDevice.INSTANCE.getDeviceFunctions().supportsStorageVertexFetch();
     }
 }

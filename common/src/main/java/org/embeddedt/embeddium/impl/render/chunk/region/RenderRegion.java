@@ -16,9 +16,13 @@ import org.embeddedt.embeddium.impl.render.chunk.data.SectionRenderDataStorage;
 import org.embeddedt.embeddium.impl.render.chunk.terrain.TerrainRenderPass;
 import org.embeddedt.embeddium.impl.common.util.MathUtil;
 import org.embeddedt.embeddium.impl.util.PositionUtil;
+import org.embeddedt.embeddium.impl.render.chunk.vertex.format.VertexFetchGenerator;
 import org.jetbrains.annotations.Nullable;
+import org.taumc.celeritas.lwjgl.GL43;
 
 import java.util.*;
+
+import static org.taumc.celeritas.lwjgl.LWJGLServiceProvider.LWJGL;
 
 public class RenderRegion {
     public static final int REGION_WIDTH = 8;
@@ -359,6 +363,18 @@ public class RenderRegion {
             }
 
             this.vertexDataTexture.bind(functions.textureBufferFunctions(), this.geometryArena.getBufferObject());
+        }
+
+        public void bindVertexDataStorage(DeviceFunctions functions) {
+            long bytes = this.geometryArena.getDeviceAllocatedMemoryL();
+
+            if (bytes > functions.maxShaderStorageBlockSize()) {
+                throw new IllegalStateException("Geometry arena of " + bytes + " bytes exceeds the device's shader storage block limit of "
+                        + functions.maxShaderStorageBlockSize());
+            }
+
+            LWJGL.glBindBufferBase(GL43.GL_SHADER_STORAGE_BUFFER, VertexFetchGenerator.VERTEX_DATA_STORAGE_BINDING,
+                    this.geometryArena.getBufferObject().handle());
         }
 
         public GlBuffer getIndexBuffer() {

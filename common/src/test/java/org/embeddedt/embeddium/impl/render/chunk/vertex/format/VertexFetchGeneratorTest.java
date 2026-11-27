@@ -86,6 +86,18 @@ class VertexFetchGeneratorTest {
     }
 
     @Test
+    void storagePullingReadsWordsFromTheStorageBlock() {
+        String source = VertexFetchGenerator.generate(HEADER_LAYOUT, 4, VertexFetchMode.PULLED_STORAGE, false);
+
+        assertTrue(source.contains("layout(std430, binding = 15) readonly buffer _VertexData { uint _vf_words[]; };"), source);
+        assertTrue(source.contains("uint _vf_h0 = _vf_words[_vf_record + 0];"), source);
+        assertTrue(source.contains("uint _vf_v0 = _vf_words[_vf_vertex + 0];"), source);
+        assertTrue(source.contains("#define VERT_CAN_FETCH_CORNERS"));
+        assertFalse(source.contains(VertexFetchGenerator.VERTEX_DATA_SAMPLER));
+        assertFalse(source.contains("#extension"));
+    }
+
+    @Test
     void declaresEveryElementOfTheLayout() {
         var layout = ChunkVertexLayout.of(GlVertexFormat.builder(8)
                 .addElement("mc_Entity", 0, GlVertexAttributeFormat.SHORT, 2, false, false)
