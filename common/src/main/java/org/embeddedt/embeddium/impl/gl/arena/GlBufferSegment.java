@@ -17,6 +17,10 @@ public class GlBufferSegment {
         this.length = length;
     }
 
+    public GlBufferArena getArena() {
+        return this.arena;
+    }
+
     public void delete() {
         this.arena.free(this);
     }

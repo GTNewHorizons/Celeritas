@@ -13,6 +13,10 @@ public class CachedBatch {
 
     private final @Nullable GlTessellation tessellation;
 
+    int page;
+
+    @Nullable CachedBatch next;
+
     private final byte[] sections;
 
     private final int cameraMinX, cameraMaxX;
@@ -50,6 +54,14 @@ public class CachedBatch {
 
     public @Nullable GlTessellation getTessellation() {
         return this.tessellation;
+    }
+
+    public int getPage() {
+        return this.page;
+    }
+
+    public @Nullable CachedBatch getNext() {
+        return this.next;
     }
 
     public @Nullable GlMutableBuffer detachBuffer() {

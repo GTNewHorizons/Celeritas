@@ -31,6 +31,8 @@ public interface CommandList extends AutoCloseable {
 
     void allocateStorage(GlMutableBuffer buffer, long bufferSize, GlBufferUsage usage);
 
+    void allocateStorage(GlMutableBuffer buffer, long bufferSize, GlBufferUsage usage, GlBufferTarget target);
+
     void deleteBuffer(GlBuffer buffer);
 
     void deleteVertexArray(GlVertexArray vertexArray);

@@ -137,9 +137,14 @@ public class GLRenderDevice implements RenderDevice {
 
         @Override
         public void allocateStorage(GlMutableBuffer buffer, long bufferSize, GlBufferUsage usage) {
-            this.bindBuffer(GlBufferTarget.ARRAY_BUFFER, buffer);
+            this.allocateStorage(buffer, bufferSize, usage, GlBufferTarget.ARRAY_BUFFER);
+        }
 
-            LWJGL.glBufferData(GlBufferTarget.ARRAY_BUFFER.getTargetParameter(), bufferSize, usage.getId());
+        @Override
+        public void allocateStorage(GlMutableBuffer buffer, long bufferSize, GlBufferUsage usage, GlBufferTarget target) {
+            this.bindBuffer(target, buffer);
+
+            LWJGL.glBufferData(target.getTargetParameter(), bufferSize, usage.getId());
             buffer.setSize(bufferSize);
         }
 

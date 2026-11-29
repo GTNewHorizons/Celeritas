@@ -42,7 +42,7 @@ public enum VertexFetchMode {
     }
 
     public static boolean isPullingSupported() {
-        return isStoragePullingSupported() || RenderDevice.INSTANCE.getDeviceFunctions().textureBufferFunctions().isSupported();
+        return RenderDevice.INSTANCE.getDeviceFunctions().supportsVertexPulling();
     }
 
     private static boolean isStoragePullingSupported() {

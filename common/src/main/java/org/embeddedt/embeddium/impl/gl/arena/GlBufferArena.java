@@ -2,6 +2,7 @@ package org.embeddedt.embeddium.impl.gl.arena;
 
 import org.embeddedt.embeddium.impl.gl.arena.staging.StagingBuffer;
 import org.embeddedt.embeddium.impl.gl.buffer.GlBuffer;
+import org.embeddedt.embeddium.impl.gl.buffer.GlBufferTarget;
 import org.embeddedt.embeddium.impl.gl.buffer.GlBufferUsage;
 import org.embeddedt.embeddium.impl.gl.buffer.GlMutableBuffer;
 import org.embeddedt.embeddium.impl.gl.device.CommandList;
@@ -23,7 +24,10 @@ public class GlBufferArena {
 
     private static final int LARGE_GROWTH_FACTOR = 2;
 
+    private static final int FULL_ARENA_COMPACTION_DIVISOR = 8;
+
     private final StagingBuffer stagingBuffer;
+    private final GlBufferTarget target;
     private GlMutableBuffer arenaBuffer;
 
     private GlBufferSegment head;
@@ -33,20 +37,27 @@ public class GlBufferArena {
 
     private final int stride;
     private final int minimumCapacity;
+    private final int maximumCapacity;
 
     public GlBufferArena(CommandList commands, int stride, int minimumCapacityBytes, StagingBuffer stagingBuffer) {
+        this(commands, GlBufferTarget.ARRAY_BUFFER, stride, minimumCapacityBytes, Long.MAX_VALUE, stagingBuffer);
+    }
+
+    public GlBufferArena(CommandList commands, GlBufferTarget target, int stride, int minimumCapacityBytes, long maximumCapacityBytes, StagingBuffer stagingBuffer) {
         if (stride <= 0) {
             throw new IllegalArgumentException("Stride must be positive");
         }
 
+        this.target = target;
         this.stride = stride;
         this.minimumCapacity = this.elementsFor(minimumCapacityBytes);
+        this.maximumCapacity = (int)Math.min(maximumCapacityBytes / stride, Integer.MAX_VALUE);
 
         this.capacity = 0;
         this.head = null;
 
         this.arenaBuffer = commands.createMutableBuffer();
-        commands.allocateStorage(this.arenaBuffer, 0L, BUFFER_USAGE);
+        commands.allocateStorage(this.arenaBuffer, 0L, BUFFER_USAGE, target);
 
         this.stagingBuffer = stagingBuffer;
     }
@@ -134,7 +145,7 @@ public class GlBufferArena {
         GlMutableBuffer srcBufferObj = this.arenaBuffer;
         GlMutableBuffer dstBufferObj = commandList.createMutableBuffer();
 
-        commandList.allocateStorage(dstBufferObj, (long)capacity * this.stride, BUFFER_USAGE);
+        commandList.allocateStorage(dstBufferObj, (long)capacity * this.stride, BUFFER_USAGE, this.target);
 
         for (PendingBufferCopyCommand cmd : list) {
             commandList.copyBufferSubData(srcBufferObj, dstBufferObj,
@@ -282,18 +293,29 @@ public class GlBufferArena {
     }
 
     public boolean upload(CommandList commandList, Stream<PendingUpload> stream) {
+        // A linked list is used as we'll be randomly removing elements and want O(1) performance
+        List<PendingUpload> queue = stream.collect(Collectors.toCollection(LinkedList::new));
+
+        boolean bufferChanged = this.upload(commandList, queue);
+
+        // If we still had failures, something has gone wrong
+        if (!queue.isEmpty()) {
+            throw new RuntimeException("Failed to upload all buffers");
+        }
+
+        return bufferChanged;
+    }
+
+    public boolean upload(CommandList commandList, List<PendingUpload> queue) {
         // Record the buffer object before we start any work
         // If the arena needs to re-allocate a buffer, this will allow us to check and return an appropriate flag
         GlBuffer buffer = this.arenaBuffer;
-
-        // A linked list is used as we'll be randomly removing elements and want O(1) performance
-        List<PendingUpload> queue = stream.collect(Collectors.toCollection(LinkedList::new));
 
         // Try to upload all of the data into free segments first
         this.tryUploads(commandList, queue);
 
         // If we weren't able to upload some buffers, they will have been left behind in the queue
-        if (!queue.isEmpty()) {
+        if (!queue.isEmpty() && this.canMakeRoomFor(queue)) {
             // Calculate the amount of memory needed for the remaining uploads
             int remainingElements = (int)queue.stream()
                     .mapToLong(upload -> this.elementsFor(upload.getDataBuffer().getLength()))
@@ -306,14 +328,16 @@ public class GlBufferArena {
 
             // Try again to upload any buffers that failed last time
             this.tryUploads(commandList, queue);
-
-            // If we still had failures, something has gone wrong
-            if (!queue.isEmpty()) {
-                throw new RuntimeException("Failed to upload all buffers");
-            }
         }
 
         return this.arenaBuffer != buffer;
+    }
+
+    private boolean canMakeRoomFor(List<PendingUpload> queue) {
+        int available = this.maximumCapacity - this.used;
+
+        return (this.capacity < this.maximumCapacity || available >= this.maximumCapacity / FULL_ARENA_COMPACTION_DIVISOR)
+                && queue.stream().anyMatch(upload -> this.elementsFor(upload.getLength()) <= available);
     }
 
     private void tryUploads(CommandList commandList, List<PendingUpload> queue) {
@@ -368,7 +392,7 @@ public class GlBufferArena {
             throw new OutOfMemoryError("Arena cannot grow beyond " + Integer.MAX_VALUE + " elements");
         }
 
-        return (int)Math.min(target, Integer.MAX_VALUE);
+        return (int)Math.min(target, this.maximumCapacity);
     }
 
     private void checkAssertions() {

@@ -7,6 +7,7 @@ import org.embeddedt.embeddium.impl.gl.arena.staging.FallbackStagingBuffer;
 import org.embeddedt.embeddium.impl.gl.arena.staging.MappedStagingBuffer;
 import org.embeddedt.embeddium.impl.gl.arena.staging.StagingBuffer;
 import org.embeddedt.embeddium.impl.common.util.MathUtil;
+import org.embeddedt.embeddium.impl.gl.buffer.GlBufferTarget;
 import org.embeddedt.embeddium.impl.gl.device.CommandList;
 import org.embeddedt.embeddium.impl.gl.device.RenderDevice;
 import org.embeddedt.embeddium.impl.render.chunk.RenderPassConfiguration;
@@ -17,9 +18,11 @@ import org.embeddedt.embeddium.impl.render.chunk.compile.ChunkTaskOutput;
 import org.embeddedt.embeddium.impl.render.chunk.compile.executor.ChunkJobResult;
 import org.embeddedt.embeddium.impl.render.chunk.data.BuiltSectionMeshParts;
 import org.embeddedt.embeddium.impl.render.chunk.terrain.TerrainRenderPass;
+import org.embeddedt.embeddium.impl.render.chunk.vertex.format.VertexFetchMode;
 import org.jetbrains.annotations.NotNull;
 
 import java.util.*;
+import java.util.stream.Collectors;
 
 public class RenderRegionManager {
     private final Long2ReferenceOpenHashMap<RenderRegion> regions = new Long2ReferenceOpenHashMap<>();
@@ -30,12 +33,21 @@ public class RenderRegionManager {
 
     private final RenderPassConfiguration<?> renderPassConfiguration;
 
-    private final int commonVertexStride;
+    private final RenderRegion.GeometryLayout geometryLayout;
 
     public RenderRegionManager(CommandList commandList, RenderPassConfiguration<?> renderPassConfiguration) {
         this.stagingBuffer = createStagingBuffer(commandList);
         this.renderPassConfiguration = renderPassConfiguration;
-        this.commonVertexStride = computeCommonVertexStride(renderPassConfiguration);
+        this.geometryLayout = computeGeometryLayout(renderPassConfiguration);
+    }
+
+    private static RenderRegion.GeometryLayout computeGeometryLayout(RenderPassConfiguration<?> renderPassConfiguration) {
+        var fetchModes = renderPassConfiguration.getAllKnownRenderPasses().map(TerrainRenderPass::vertexFetchMode).toList();
+        var functions = RenderDevice.INSTANCE.getDeviceFunctions();
+
+        return new RenderRegion.GeometryLayout(computeCommonVertexStride(renderPassConfiguration),
+                fetchModes.stream().mapToLong(functions::vertexDataLimit).min().orElse(Long.MAX_VALUE),
+                fetchModes.stream().allMatch(VertexFetchMode::isPulled) ? GlBufferTarget.TEXTURE_BUFFER : GlBufferTarget.ARRAY_BUFFER);
     }
 
     /**
@@ -148,8 +160,9 @@ public class RenderRegionManager {
 
             var resources = region.createResources(commandList);
 
-            boolean bufferChanged = resources.getGeometryArena().upload(commandList, uploads.stream()
-                    .map(PendingSectionUpload::vertexUpload).filter(Objects::nonNull));
+            boolean bufferChanged = resources.uploadGeometry(commandList, uploads.stream()
+                    .map(PendingSectionUpload::vertexUpload).filter(Objects::nonNull)
+                    .collect(Collectors.toCollection(LinkedList::new)));
 
             if (needIndexBuffer) {
                 bufferChanged |= resources.getOrCreateIndexArena(commandList).upload(commandList, uploads.stream()
@@ -237,7 +250,7 @@ public class RenderRegionManager {
         var instance = this.regions.get(key);
 
         if (instance == null) {
-            this.regions.put(key, instance = new RenderRegion(x, y, z, this.getNextId(), this.stagingBuffer, this.commonVertexStride));
+            this.regions.put(key, instance = new RenderRegion(x, y, z, this.getNextId(), this.stagingBuffer, this.geometryLayout));
         }
 
         return instance;

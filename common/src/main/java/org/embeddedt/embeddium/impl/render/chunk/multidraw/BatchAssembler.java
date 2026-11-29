@@ -1,5 +1,6 @@
 package org.embeddedt.embeddium.impl.render.chunk.multidraw;
 
+import org.embeddedt.embeddium.impl.gl.arena.GlBufferArena;
 import org.embeddedt.embeddium.impl.gl.device.*;
 import org.embeddedt.embeddium.impl.gl.tessellation.GlTessellation;
 import org.embeddedt.embeddium.impl.model.quad.properties.ModelQuadFacing;
@@ -12,6 +13,9 @@ import org.embeddedt.embeddium.impl.render.chunk.region.RenderRegion;
 import org.embeddedt.embeddium.impl.render.chunk.terrain.TerrainRenderPass;
 import org.embeddedt.embeddium.impl.render.viewport.CameraTransform;
 import org.embeddedt.embeddium.impl.util.BitwiseMath;
+import org.jetbrains.annotations.Nullable;
+
+import java.util.Arrays;
 
 /**
  * Turns a region's visible section list into a {@link MultiDrawBatch}.
@@ -50,7 +54,7 @@ public final class BatchAssembler {
 
     /**
      * Assembles every draw command for one region into {@code batch}, which is cleared first.
-     * The returned batch must be uploaded before being used.
+     * The returned batch must be uploaded before being used, and is not drawable if the region has several geometry pages.
      *
      * @param useBlockFaceCulling whether the caller wants face culling; already false for sorted passes
      */
@@ -60,9 +64,16 @@ public final class BatchAssembler {
                                   CameraTransform camera,
                                   TerrainRenderPass pass,
                                   boolean useBlockFaceCulling) {
-        var sections = renderList.getSectionsWithGeometry();
-        int sectionCount = renderList.getSectionsWithGeometryCount();
+        return fillSections(region, storage, renderList.getSectionsWithGeometry(), renderList.getSectionsWithGeometryCount(),
+                camera, pass, useBlockFaceCulling);
+    }
 
+    private MultiDrawBatch fillSections(RenderRegion region,
+                                        SectionRenderDataStorage storage,
+                                        byte[] sections, int sectionCount,
+                                        CameraTransform camera,
+                                        TerrainRenderPass pass,
+                                        boolean useBlockFaceCulling) {
         if (sectionCount == 0) {
             return null;
         }
@@ -115,7 +126,7 @@ public final class BatchAssembler {
 
     @FunctionalInterface
     public interface TessellationProvider {
-        GlTessellation getTessellation(CommandList commandList, RenderRegion region, TerrainRenderPass pass);
+        GlTessellation getTessellation(CommandList commandList, RenderRegion region, TerrainRenderPass pass, int page);
     }
 
     public CachedBatch createCachedBatch(RenderRegion region,
@@ -126,8 +137,75 @@ public final class BatchAssembler {
                                                 boolean useBlockFaceCulling,
                                                 CommandList commandList,
                                                 TessellationProvider tessellationProvider) {
-        var batch = fillRegion(region, storage, renderList, camera, pass, useBlockFaceCulling);
+        var resources = region.getResources();
 
+        if (resources == null || resources.getGeometryPageCount() == 1) {
+            return cacheBatch(region, storage, renderList, fillRegion(region, storage, renderList, camera, pass, useBlockFaceCulling), 0,
+                    camera, pass, useBlockFaceCulling, commandList, tessellationProvider);
+        }
+
+        var head = cacheBatch(region, storage, renderList, null, 0, camera, pass, useBlockFaceCulling, commandList, tessellationProvider);
+        var tail = head;
+
+        boolean reverse = pass.isReverseOrder();
+        boolean keepOrder = reverse || pass.isSorted();
+
+        int remainingCount = renderList.getSectionsWithGeometryCount();
+        var remaining = Arrays.copyOf(renderList.getSectionsWithGeometry(), remainingCount);
+        var run = new byte[remainingCount];
+
+        while (remainingCount > 0) {
+            GlBufferArena arena = null;
+            int runCount = 0, keptCount = 0;
+
+            for (int i = 0; i < remainingCount; i++) {
+                var sectionArena = storage.getGeometryArena(remaining[i] & 0xFF);
+
+                if (sectionArena == null) {
+                    continue;
+                }
+
+                if (arena == null) {
+                    arena = sectionArena;
+                }
+
+                if (sectionArena == arena && !(keepOrder && keptCount > 0)) {
+                    run[runCount++] = remaining[i];
+                } else {
+                    remaining[keptCount++] = remaining[i];
+                }
+            }
+
+            remainingCount = keptCount;
+
+            if (runCount == 0) {
+                break;
+            }
+
+            var batch = cacheBatch(region, storage, renderList, fillSections(region, storage, run, runCount, camera, pass, useBlockFaceCulling),
+                    resources.getGeometryPage(arena), camera, pass, useBlockFaceCulling, commandList, tessellationProvider);
+
+            if (reverse) {
+                batch.next = head.next;
+                head.next = batch;
+            } else {
+                tail.next = batch;
+                tail = batch;
+            }
+        }
+
+        return head;
+    }
+
+    private static CachedBatch cacheBatch(RenderRegion region,
+                                          SectionRenderDataStorage storage,
+                                          ChunkRenderList renderList,
+                                          @Nullable MultiDrawBatch batch, int page,
+                                          CameraTransform camera,
+                                          TerrainRenderPass pass,
+                                          boolean useBlockFaceCulling,
+                                          CommandList commandList,
+                                          TessellationProvider tessellationProvider) {
         GlTessellation tessellation = null;
 
         if (batch != null) {
@@ -141,7 +219,7 @@ public final class BatchAssembler {
             batch.upload(commandList);
 
             if (!batch.isEmpty()) {
-                tessellation = tessellationProvider.getTessellation(commandList, region, pass);
+                tessellation = tessellationProvider.getTessellation(commandList, region, pass, page);
             }
         }
 
@@ -155,11 +233,13 @@ public final class BatchAssembler {
             intervalX = intervalY = intervalZ = (Integer.MIN_VALUE & 0xFFFFFFFFL) | ((long) Integer.MAX_VALUE << 32);
         }
 
-        return new CachedBatch(batch, tessellation,
+        var cached = new CachedBatch(batch, tessellation,
                 renderList.getSectionsWithGeometry(), renderList.getSectionsWithGeometryCount(),
                 intervalMin(intervalX), intervalMax(intervalX),
                 intervalMin(intervalY), intervalMax(intervalY),
                 intervalMin(intervalZ), intervalMax(intervalZ));
+        cached.page = page;
+        return cached;
     }
 
     public boolean prefersIndirect() {

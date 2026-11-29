@@ -161,26 +161,26 @@ public abstract class DefaultChunkRenderer extends ShaderChunkRenderer {
                     continue;
                 }
 
-                var cached = this.getRegionBatch(commandList, region, storage, renderList, occlusionCamera, renderPass,
-                        useBlockFaceCulling, cacheParams);
+                for (var cached = this.getRegionBatch(commandList, region, storage, renderList, occlusionCamera, renderPass,
+                        useBlockFaceCulling, cacheParams); cached != null; cached = cached.getNext()) {
+                    var batch = cached.getBatch();
 
-                var batch = cached != null ? cached.getBatch() : null;
+                    if (batch != null && !batch.isEmpty()) {
+                        if (!renderPass.isSorted()) {
+                            getSharedIndexBuffer(renderPassConfiguration.getPrimitiveTypeForPass(renderPass), commandList)
+                                    .ensureCapacity(commandList, batch.getIndexBufferSize());
+                        }
 
-                if (batch != null && !batch.isEmpty()) {
-                    if (!renderPass.isSorted()) {
-                        getSharedIndexBuffer(renderPassConfiguration.getPrimitiveTypeForPass(renderPass), commandList)
-                                .ensureCapacity(commandList, batch.getIndexBufferSize());
+                        if (pulledTexture) {
+                            region.getResources().bindVertexDataTexture(this.device.getDeviceFunctions(), cached.getPage());
+                        } else if (pulled) {
+                            region.getResources().bindVertexDataStorage(cached.getPage());
+                        }
+
+                        setModelMatrixUniforms(shader, region, camera);
+                        shader.setSectionFadeProgress(timestamp, region.getSectionLoadTimes(), region.getNewestSectionLoadTime());
+                        this.executeBatch(commandList, batch, cached.getTessellation(), primitiveType);
                     }
-
-                    if (pulledTexture) {
-                        region.getResources().bindVertexDataTexture(this.device.getDeviceFunctions());
-                    } else if (pulled) {
-                        region.getResources().bindVertexDataStorage(this.device.getDeviceFunctions());
-                    }
-
-                    setModelMatrixUniforms(shader, region, camera);
-                    shader.setSectionFadeProgress(timestamp, region.getSectionLoadTimes(), region.getNewestSectionLoadTime());
-                    this.executeBatch(commandList, batch, cached.getTessellation(), primitiveType);
                 }
             }
 
@@ -251,7 +251,7 @@ public abstract class DefaultChunkRenderer extends ShaderChunkRenderer {
         return (chunkBlockPos - cameraBlockPos) - cameraPos;
     }
 
-    protected GlTessellation prepareTessellation(CommandList commandList, RenderRegion region, TerrainRenderPass pass) {
+    protected GlTessellation prepareTessellation(CommandList commandList, RenderRegion region, TerrainRenderPass pass, int page) {
         if (pass.vertexFetchMode().isPulled() && !pass.isSorted()) {
             return this.getSharedPulledTessellation(commandList, this.renderPassConfiguration.getPrimitiveTypeForPass(pass));
         }
@@ -259,17 +259,17 @@ public abstract class DefaultChunkRenderer extends ShaderChunkRenderer {
         var resources = region.getResources();
         var key = pass.tessellationKey();
 
-        var tessellation = resources.getTessellation(key);
+        var tessellation = resources.getTessellation(key, page);
 
         if (tessellation == null) {
-            tessellation = this.createRegionTessellation(commandList, resources);
-            resources.updateTessellation(commandList, key, tessellation);
+            tessellation = this.createRegionTessellation(commandList, resources, page);
+            resources.updateTessellation(commandList, key, page, tessellation);
         }
 
         return tessellation;
     }
 
-    protected TessellationBinding[] makeTessellationBindingArray(CommandList commandList, RenderRegion.DeviceResources resources) {
+    protected TessellationBinding[] makeTessellationBindingArray(CommandList commandList, RenderRegion.DeviceResources resources, int page) {
         var elements = TessellationBinding.forElementBuffer(this.currentRenderPass.isSorted() ? resources.getIndexBuffer() : this.getSharedIndexBuffer(this.renderPassConfiguration.getPrimitiveTypeForPass(this.currentRenderPass), commandList).getBufferObject());
 
         if (this.currentRenderPass.vertexFetchMode().isPulled()) {
@@ -277,7 +277,7 @@ public abstract class DefaultChunkRenderer extends ShaderChunkRenderer {
         }
 
         return new TessellationBinding[] {
-                TessellationBinding.forVertexBuffer(resources.getVertexBuffer(), this.currentVertexFormat),
+                TessellationBinding.forVertexBuffer(resources.getVertexBuffer(page), this.currentVertexFormat),
                 elements
         };
     }
@@ -302,8 +302,8 @@ public abstract class DefaultChunkRenderer extends ShaderChunkRenderer {
         return tessellation;
     }
 
-    protected GlTessellation createRegionTessellation(CommandList commandList, RenderRegion.DeviceResources resources) {
-        var bindings = makeTessellationBindingArray(commandList, resources);
+    protected GlTessellation createRegionTessellation(CommandList commandList, RenderRegion.DeviceResources resources, int page) {
+        var bindings = makeTessellationBindingArray(commandList, resources, page);
         GlVertexArrayTessellation tessellation = new GlVertexArrayTessellation(new GlVertexArray(), bindings);
         tessellation.init(commandList);
 

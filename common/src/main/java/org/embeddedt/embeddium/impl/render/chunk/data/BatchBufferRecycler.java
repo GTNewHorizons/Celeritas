@@ -9,7 +9,7 @@ import java.util.function.Consumer;
  * be tested without a context.
  */
 final class BatchBufferRecycler<T> {
-    // A storage caches at most two batches, so there are never more than two buffers to hold.
+    // A storage caches at most two batches, so only a region with several geometry pages retires more than two buffers.
     static final int CAPACITY = 2;
 
     private final Object[] spares = new Object[CAPACITY];

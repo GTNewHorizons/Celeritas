@@ -1,6 +1,7 @@
 package org.embeddedt.embeddium.impl.render.chunk.data;
 
 import it.unimi.dsi.fastutil.objects.Object2ObjectArrayMap;
+import org.embeddedt.embeddium.impl.gl.arena.GlBufferArena;
 import org.embeddedt.embeddium.impl.gl.arena.GlBufferSegment;
 import org.embeddedt.embeddium.impl.gl.buffer.GlMutableBuffer;
 import org.embeddedt.embeddium.impl.gl.device.CommandList;
@@ -144,6 +145,11 @@ public class SectionRenderDataStorage {
         this.storageStrategy.rebase(data, vertexOffset, indexOffset, this.primitiveType);
     }
 
+    public @Nullable GlBufferArena getGeometryArena(int sectionIndex) {
+        var allocation = this.allocations[sectionIndex];
+        return allocation != null ? allocation.getArena() : null;
+    }
+
     public long getDataPointer(int sectionIndex) {
         return this.storageStrategy.heapPointer(this.pMeshDataArray, sectionIndex);
     }
@@ -217,8 +223,10 @@ public class SectionRenderDataStorage {
     }
 
     private void discardCachedBatch(CommandList commandList, CachedBatch batch) {
-        this.batchBufferRecycler.retire(batch.detachBuffer(), GlMutableBuffer::delete);
-        batch.delete(commandList);
+        for (; batch != null; batch = batch.getNext()) {
+            this.batchBufferRecycler.retire(batch.detachBuffer(), GlMutableBuffer::delete);
+            batch.delete(commandList);
+        }
     }
 
     public void delete(CommandList commandList) {
