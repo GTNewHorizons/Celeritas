@@ -236,6 +236,7 @@ public class MultiDrawBench {
         boolean useBlockFaceCulling = state.useBlockFaceCulling && !pass.isSorted();
 
         var iterator = state.nextFrame().iterator(pass.isReverseOrder());
+        var commandList = RenderDevice.INSTANCE.createCommandList();
 
         int commands = 0;
 
@@ -253,7 +254,7 @@ public class MultiDrawBench {
 
             if (batch != null) {
                 commands += batch.size();
-                batch.delete();
+                batch.delete(commandList);
             }
         }
 

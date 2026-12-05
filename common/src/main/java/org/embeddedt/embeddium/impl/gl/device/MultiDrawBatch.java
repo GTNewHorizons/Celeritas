@@ -36,7 +36,7 @@ public abstract class MultiDrawBatch {
         this.maxElementCount = 0;
     }
 
-    public abstract void delete();
+    public abstract void delete(CommandList commandList);
 
     public final boolean isEmpty() {
         return this.size <= 0;

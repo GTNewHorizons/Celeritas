@@ -200,14 +200,14 @@ public abstract class DefaultChunkRenderer extends ShaderChunkRenderer {
                                        TerrainRenderPass renderPass,
                                        boolean useBlockFaceCulling,
                                        SectionRenderDataStorage.BatchCacheParams cacheParams) {
-        var cached = storage.getCachedMultiDrawBatch(cacheParams);
+        var cached = storage.getCachedMultiDrawBatch(commandList, cacheParams);
 
         if (cached == null || !cached.isValidFor(renderList.getSectionsWithGeometry(), renderList.getSectionsWithGeometryCount(),
                 occlusionCamera.intX, occlusionCamera.intY, occlusionCamera.intZ)) {
             cached = this.batchAssembler.createCachedBatch(region, storage, renderList, occlusionCamera, renderPass,
                     useBlockFaceCulling, commandList, this.tessellationProvider);
 
-            storage.storeCachedMultiDrawBatch(cacheParams, cached);
+            storage.storeCachedMultiDrawBatch(commandList, cacheParams, cached);
         }
 
         return cached;

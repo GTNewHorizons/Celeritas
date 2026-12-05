@@ -2,6 +2,7 @@ package org.embeddedt.embeddium.impl.render.chunk.data;
 
 import it.unimi.dsi.fastutil.objects.Object2ObjectArrayMap;
 import org.embeddedt.embeddium.impl.gl.arena.GlBufferSegment;
+import org.embeddedt.embeddium.impl.gl.device.CommandList;
 import org.embeddedt.embeddium.impl.gl.util.VertexRange;
 import org.embeddedt.embeddium.impl.model.quad.properties.ModelQuadFacing;
 import org.embeddedt.embeddium.impl.render.chunk.compile.sorting.ChunkPrimitiveType;
@@ -32,6 +33,7 @@ public class SectionRenderDataStorage {
 
     // Views are a small fixed set of sentinels, so the key space is bounded and nothing needs evicting.
     private final Object2ObjectArrayMap<BatchCacheParams, CachedBatch> cachedBatches = new Object2ObjectArrayMap<>(2);
+    private boolean cachedBatchesStale;
 
     public SectionRenderDataStorage(ChunkPrimitiveType primitiveType, boolean sorted, int verticesPerArenaElement) {
         this.storageStrategy = sorted ? SectionRenderDataUnsafe.Strategy.FULL : SectionRenderDataUnsafe.Strategy.COMPACT;
@@ -158,32 +160,43 @@ public class SectionRenderDataStorage {
         return this.storageStrategy.getSliceMask(this.pMeshDataArray, sectionIndex);
     }
 
-    public @Nullable CachedBatch getCachedMultiDrawBatch(BatchCacheParams params) {
+    public @Nullable CachedBatch getCachedMultiDrawBatch(CommandList commandList, BatchCacheParams params) {
+        this.deleteStaleCachedBatches(commandList);
+
         return this.cachedBatches.get(params);
     }
 
-    public void storeCachedMultiDrawBatch(BatchCacheParams params, CachedBatch batch) {
+    public void storeCachedMultiDrawBatch(CommandList commandList, BatchCacheParams params, CachedBatch batch) {
+        this.deleteStaleCachedBatches(commandList);
+
         var previous = this.cachedBatches.put(params, batch);
 
         if (previous != null) {
-            previous.delete();
+            previous.delete(commandList);
         }
     }
 
     public void invalidateCachedBatches() {
-        if (this.cachedBatches.isEmpty()) {
-            return;
-        }
+        this.cachedBatchesStale = true;
+    }
 
+    private void deleteStaleCachedBatches(CommandList commandList) {
+        if (this.cachedBatchesStale) {
+            this.cachedBatchesStale = false;
+            this.deleteCachedBatches(commandList);
+        }
+    }
+
+    private void deleteCachedBatches(CommandList commandList) {
         for (var batch : this.cachedBatches.values()) {
-            batch.delete();
+            batch.delete(commandList);
         }
 
         this.cachedBatches.clear();
     }
 
-    public void delete() {
-        this.invalidateCachedBatches();
+    public void delete(CommandList commandList) {
+        this.deleteCachedBatches(commandList);
 
         for (var allocation : this.allocations) {
             if (allocation != null) {

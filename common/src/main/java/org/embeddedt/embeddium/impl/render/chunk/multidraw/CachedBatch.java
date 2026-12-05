@@ -1,5 +1,6 @@
 package org.embeddedt.embeddium.impl.render.chunk.multidraw;
 
+import org.embeddedt.embeddium.impl.gl.device.CommandList;
 import org.embeddedt.embeddium.impl.gl.device.MultiDrawBatch;
 import org.embeddedt.embeddium.impl.gl.tessellation.GlTessellation;
 import org.jetbrains.annotations.Nullable;
@@ -50,9 +51,9 @@ public class CachedBatch {
         return this.tessellation;
     }
 
-    public void delete() {
+    public void delete(CommandList commandList) {
         if (this.batch != null) {
-            this.batch.delete();
+            this.batch.delete(commandList);
         }
     }
 }

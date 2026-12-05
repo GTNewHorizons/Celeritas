@@ -39,7 +39,7 @@ public class GLRenderDevice implements RenderDevice {
             return;
         }
 
-        unbindArrayBuffer();
+        this.unbindBuffers();
 
         this.stateTracker.clear();
         this.isActive = true;
@@ -51,14 +51,18 @@ public class GLRenderDevice implements RenderDevice {
             return;
         }
 
-        unbindArrayBuffer();
+        this.unbindBuffers();
 
         this.stateTracker.clear();
         this.isActive = false;
     }
 
-    private static void unbindArrayBuffer() {
+    private void unbindBuffers() {
         LWJGL.glBindBuffer(GlBufferTarget.ARRAY_BUFFER.getTargetParameter(), 0);
+
+        if (this.functions.multiDrawIndirectFunctions().isSupported()) {
+            LWJGL.glBindBuffer(GlBufferTarget.DRAW_INDIRECT_BUFFER.getTargetParameter(), 0);
+        }
     }
 
     @Override

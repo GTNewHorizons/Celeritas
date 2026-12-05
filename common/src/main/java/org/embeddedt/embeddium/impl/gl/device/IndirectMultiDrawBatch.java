@@ -82,12 +82,12 @@ public final class IndirectMultiDrawBatch extends MultiDrawBatch {
     }
 
     @Override
-    public void delete() {
+    public void delete(CommandList commandList) {
         if (this.pCommands != LWJGLServiceProvider.NULL) {
             LWJGL.nmemAlignedFree(this.pCommands);
             this.pCommands = LWJGLServiceProvider.NULL;
         }
-        this.bufferObject.delete();
+        commandList.deleteBuffer(this.bufferObject);
     }
 
     @Override
@@ -96,6 +96,5 @@ public final class IndirectMultiDrawBatch extends MultiDrawBatch {
         try (DrawCommandList drawCommandList = commandList.beginTessellating(tessellation)) {
             drawCommandList.multiDrawElementsIndirect(this.bufferObject, this.size(), primitiveType, GlIndexType.UNSIGNED_INT);
         }
-        commandList.bindBuffer(GlBufferTarget.DRAW_INDIRECT_BUFFER, null);
     }
 }

@@ -181,7 +181,7 @@ public class RenderRegionManager {
                 }
             }
 
-            region.removeEmptyStorages();
+            region.removeEmptyStorages(commandList);
 
             if (region.getPassSetUpdateCount() != previousPassCookie) {
                 graphUpdateTrigger.run();
