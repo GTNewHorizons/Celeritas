@@ -224,14 +224,14 @@ public class SectionRenderDataStorage {
 
     private void discardCachedBatch(CommandList commandList, CachedBatch batch) {
         for (; batch != null; batch = batch.getNext()) {
-            this.batchBufferRecycler.retire(batch.detachBuffer(), GlMutableBuffer::delete);
+            this.batchBufferRecycler.retire(batch.detachBuffer(), commandList::deleteBuffer);
             batch.delete(commandList);
         }
     }
 
     public void delete(CommandList commandList) {
         this.deleteCachedBatches(commandList);
-        this.batchBufferRecycler.drain(GlMutableBuffer::delete);
+        this.batchBufferRecycler.drain(commandList::deleteBuffer);
 
         for (var allocation : this.allocations) {
             if (allocation != null) {

@@ -138,6 +138,7 @@ class BatchBufferRecyclingTest {
         this.storage = new SectionRenderDataStorage(QUADS, false, 1);
 
         assertEquals(List.of("gen 1", "data 1", "del 1"), FakeGlLWJGLService.LOG);
+        assertEquals(List.of(1), FakeGlLWJGLService.COMMAND_LIST_DELETES);
     }
 
     @Test

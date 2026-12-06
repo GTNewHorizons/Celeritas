@@ -26,6 +26,8 @@ public final class FakeGlLWJGLService {
 
     public static final List<GlBufferTarget> ALLOCATION_TARGETS = new ArrayList<>();
 
+    public static final List<Integer> COMMAND_LIST_DELETES = new ArrayList<>();
+
     private static int nextName = 1;
     private static int nextTextureName = 1;
     private static int boundBuffer;
@@ -36,6 +38,7 @@ public final class FakeGlLWJGLService {
     public static void reset() {
         LOG.clear();
         ALLOCATION_TARGETS.clear();
+        COMMAND_LIST_DELETES.clear();
         nextName = 1;
         nextTextureName = 1;
     }
@@ -56,6 +59,7 @@ public final class FakeGlLWJGLService {
                         yield null;
                     }
                     case "deleteBuffer" -> {
+                        COMMAND_LIST_DELETES.add(((GlMutableBuffer) args[0]).handle());
                         ((GlMutableBuffer) args[0]).delete();
                         yield null;
                     }
