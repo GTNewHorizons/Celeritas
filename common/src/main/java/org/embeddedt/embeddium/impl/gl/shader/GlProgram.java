@@ -184,7 +184,7 @@ public class GlProgram<T> extends GlObject implements ShaderBindingContext {
 
             if (LWJGL.glGetProgrami(this.program, GL20.GL_LINK_STATUS) != GL20.GL_TRUE) {
                 LWJGL.glDeleteProgram(this.program);
-                throw new RuntimeException("Shader program linking failed, see log for details");
+                throw new LinkException(this.name, log);
             }
 
             return new GlProgram<>(this.program, factory);
@@ -196,6 +196,25 @@ public class GlProgram<T> extends GlObject implements ShaderBindingContext {
         public void delete() {
             this.shaders.forEach(GlShader.Deferred::delete);
             LWJGL.glDeleteProgram(this.program);
+        }
+    }
+
+    public static final class LinkException extends RuntimeException {
+        private final String programName;
+        private final String log;
+
+        public LinkException(String programName, String log) {
+            super("Shader program linking failed for " + programName + ", see log for details");
+            this.programName = programName;
+            this.log = log;
+        }
+
+        public String getProgramName() {
+            return this.programName;
+        }
+
+        public String getLog() {
+            return this.log;
         }
     }
 }
