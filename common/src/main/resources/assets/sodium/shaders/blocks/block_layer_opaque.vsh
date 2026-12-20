@@ -37,7 +37,8 @@ out float v_FragDistance;
 uniform vec3 u_RegionOffset;
 
 #if defined(USE_FOG) && defined(USE_CHUNK_FADE_IN)
-uniform float celeritas_ChunkFade[REGION_SIZE];
+// Not float[REGION_SIZE]: std140 pads each float to 16 bytes, which fills SDL-GPU's 4096-byte Vulkan uniform window.
+uniform vec4 celeritas_ChunkFade[REGION_SIZE / 4];
 #endif
 
 void main() {
@@ -72,6 +73,6 @@ void main() {
     v_MaterialAlphaCutoff = _material_alpha_cutoff(_material_params);
 #endif
 #if defined(USE_FOG) && defined(USE_CHUNK_FADE_IN)
-    v_ChunkFade = celeritas_ChunkFade[_draw_id];
+    v_ChunkFade = celeritas_ChunkFade[_draw_id >> 2u][_draw_id & 3u];
 #endif
 }

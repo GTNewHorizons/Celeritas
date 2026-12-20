@@ -3,6 +3,7 @@ package org.embeddedt.embeddium.impl.gl.shader.uniform;
 import org.taumc.celeritas.lwjgl.GL30;
 import static org.taumc.celeritas.lwjgl.LWJGLServiceProvider.LWJGL;
 
+import java.nio.FloatBuffer;
 
 public class GlUniformFloat4v extends GlUniform<float[]> {
     public GlUniformFloat4v(int index) {
@@ -15,6 +16,10 @@ public class GlUniformFloat4v extends GlUniform<float[]> {
             throw new IllegalArgumentException("value.length != 4");
         }
 
+        LWJGL.glUniform4fv(this.index, value);
+    }
+
+    public void set(FloatBuffer value) {
         LWJGL.glUniform4fv(this.index, value);
     }
 }
